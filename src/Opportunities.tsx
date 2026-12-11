@@ -8,8 +8,13 @@ import {
 } from './domain';
 import { Badge, Button, EmptyState, Field, Modal, Notice, Select } from './ui';
 import { tokens } from './theme.stylex';
+import { EventCover } from './EventImage';
+import { getOpportunityImage, type EventImage } from './event-images';
 
-type Props = { data: AppData; onChange: (data: AppData, message: string) => void; onNotify: (message: string) => void; view: 'opportunities' | 'registrations'; onNavigate: (view: 'opportunities' | 'registrations') => void };
+type Props = {
+  data: AppData; eventImages: EventImage[]; onChange: (data: AppData, message: string) => void;
+  onNotify: (message: string) => void; view: 'opportunities' | 'registrations'; onNavigate: (view: 'opportunities' | 'registrations') => void;
+};
 
 const executionDetails = {
   realizada: { label: 'ACO realizada', tone: 'green', description: 'O gestor confirmou a execução deste turno.' },
@@ -17,12 +22,63 @@ const executionDetails = {
   'a-confirmar': { label: 'Execução a confirmar', tone: 'amber', description: 'O turno terminou e aguarda confirmação do gestor.' },
 } as const;
 
+const volunteerPortraits = new Set([
+  'mil-1', 'mil-2', 'mil-3', 'mil-4', 'mil-5', 'mil-6', 'mil-7', 'mil-8',
+  'demo-juri-rodizio-livia', 'demo-juri-rodizio-rafael', 'demo-juri-rodizio-andre',
+]);
+
 function getExecutionDetails(opportunity: Oportunidade, inscription: Inscricao | undefined, now: number) {
   if (opportunity.modalidade !== 'ACO' || inscription?.status !== 'escalado' || Date.parse(getCommitmentPeriod(opportunity).fim) > now) return null;
   return executionDetails[inscription.execucao?.status ?? 'a-confirmar'];
 }
 
-export default function Opportunities({ data, onChange, onNotify, view, onNavigate }: Props) {
+function OpportunityVolunteers({ data, opportunityId }: { data: AppData; opportunityId: string }) {
+  const people = new Map(data.militares.map((militar) => [militar.id, militar]));
+  const volunteers = data.inscricoes.flatMap((inscription) => {
+    if (inscription.oportunidadeId !== opportunityId) return [];
+    const militar = people.get(inscription.militarId);
+    return militar ? [{ militar, inscription }] : [];
+  }).sort((first, second) => first.militar.nome.localeCompare(second.militar.nome, 'pt-BR'));
+
+  return (
+    <section aria-labelledby="opportunity-volunteers" {...stylex.props(s.volunteers)}>
+      <div {...stylex.props(s.volunteerHeader)}>
+        <h3 id="opportunity-volunteers" {...stylex.props(s.volunteerHeading)}>Voluntários inscritos</h3>
+        <span {...stylex.props(s.volunteerCount)}>{volunteers.length} {volunteers.length === 1 ? 'inscrito' : 'inscritos'}</span>
+      </div>
+      {volunteers.length ? (
+        <ul role="list" {...stylex.props(s.volunteerList)}>
+          {volunteers.map(({ militar, inscription }) => (
+            <li key={inscription.id} {...stylex.props(s.volunteerRow)}>
+              <div aria-hidden="true" {...stylex.props(s.volunteerAvatar)}>
+                {militar.initials}
+                {volunteerPortraits.has(militar.id) && (
+                  <img
+                    alt=""
+                    src={`/retratos/${militar.id}.webp`}
+                    width={44}
+                    height={44}
+                    decoding="async"
+                    onError={(event) => { event.currentTarget.hidden = true; }}
+                    {...stylex.props(s.volunteerImage)}
+                  />
+                )}
+              </div>
+              <strong {...stylex.props(s.volunteerName)}>{militar.graduacao} {militar.nome}</strong>
+              <div {...stylex.props(s.volunteerBadges)}>
+                {militar.id === DEMO_MILITAR_ID && <Badge tone="blue">Você</Badge>}
+                {inscription.status === 'escalado' && <Badge tone="green">Escalado</Badge>}
+                {inscription.status === 'nao-selecionado' && <Badge>Não selecionado</Badge>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : <p {...stylex.props(s.volunteerCount)}>Nenhum voluntário se inscreveu nesta oportunidade.</p>}
+    </section>
+  );
+}
+
+export default function Opportunities({ data, eventImages, onChange, onNotify, view, onNavigate }: Props) {
   const [city, setCity] = useState('all');
   const [kind, setKind] = useState('all');
   const [duration, setDuration] = useState('all');
@@ -73,7 +129,7 @@ export default function Opportunities({ data, onChange, onNotify, view, onNaviga
     const application = inscriptionFor(op);
     if (application) return <Button variant="secondary" fullWidth={fullWidth} onClick={() => setDetails(op)}><Check size={15} />{application.status === 'aguardando' ? 'Inscrição realizada' : 'Ver minha inscrição'}<ChevronRight size={15} /></Button>;
     if (op.situacao !== 'aberta') return <Badge tone="neutral">Seleção encerrada</Badge>;
-    return <Button fullWidth={fullWidth} onClick={() => registerFor(op)}>Quero me inscrever<ArrowRight size={15} /></Button>;
+    return <Button fullWidth={fullWidth} onClick={() => setDetails(op)}>Ver oportunidade<ArrowRight size={15} /></Button>;
   }
 
   const detailOp = details ? data.oportunidades.find(o => o.id === details.id) ?? details : null;
@@ -116,6 +172,7 @@ export default function Opportunities({ data, onChange, onNotify, view, onNaviga
         const startsEarlier = dateKey(commitment.inicio) !== dateKey(op.inicio);
         const endsLater = dateKey(commitment.fim) !== dateKey(commitment.inicio);
         return <article key={op.id} {...stylex.props(s.card, application?.status === 'escalado' && s.selectedCard)}>
+          <EventCover image={getOpportunityImage(op, eventImages)} compact />
           <div {...stylex.props(s.cardTop)}>
             <div {...stylex.props(s.detailTags)}>
               <Badge tone={op.modalidade === 'ACO' ? 'blue' : 'amber'}>{op.modalidade === 'ACO' ? `ACO · ${op.duracaoHoras}H` : `${op.quantidadeDiarias?.toLocaleString('pt-BR')} ${op.quantidadeDiarias === 1 ? 'DIÁRIA' : 'DIÁRIAS'}`}</Badge>
@@ -170,11 +227,12 @@ export default function Opportunities({ data, onChange, onNotify, view, onNaviga
           {detailTravel && <Badge>Com deslocamento</Badge>}
           <Badge tone={detailOp.situacao === 'aberta' ? 'green':'neutral'}>{detailOp.situacao === 'aberta' ? 'Inscrições abertas' : 'Escala definida'}</Badge>
         </div>
+        <EventCover image={getOpportunityImage(detailOp, eventImages)} />
         <div {...stylex.props(s.detailInfoGrid)}>
           <Detail label="Início do serviço" value={`${formatDay(detailOp.inicio)} · ${formatTime(detailOp.inicio)}`} />
           <Detail label="Término do serviço" value={`${formatDay(detailOp.fim)} · ${formatTime(detailOp.fim)}`} />
           <Detail label="Local de apresentação" value={detailOp.local} />
-          <Detail label="Vagas e candidaturas" value={`${detailOp.vagas} vaga(s) · ${data.inscricoes.filter(i => i.oportunidadeId === detailOp.id).length} inscrito(s)`} />
+          <Detail label="Vagas" value={String(detailOp.vagas)} />
           {detailTravel && detailOp.duracaoHoras && <>
             <Detail label="Horário de apresentação" value={`${formatDay(detailPeriod.inicio)} · ${formatTime(detailPeriod.inicio)}`} />
             <Detail label="Retorno previsto" value={`${formatDay(detailPeriod.fim)} · ${formatTime(detailPeriod.fim)}`} />
@@ -182,6 +240,7 @@ export default function Opportunities({ data, onChange, onNotify, view, onNaviga
             <Detail label="Trajeto previsto" value={`${formatMinutes(detailTravel.idaMinutos)} de ida · ${formatMinutes(detailTravel.voltaMinutos)} de volta`} />
           </>}
         </div>
+        <OpportunityVolunteers data={data} opportunityId={detailOp.id} />
         {detailTravel && getAcoTravelMinutes(detailOp) >= ACO_TRAVEL_CREDIT_MINUTES &&
           <Notice>O deslocamento vale 1 crédito de participação quando o gestor confirma a execução.</Notice>}
         <div><h3 {...stylex.props(s.detailLabel)}>Orientações para o serviço</h3><p {...stylex.props(s.instructions)}>{detailOp.orientacoes || 'Apresente-se no local e horário indicados. Outras orientações serão repassadas pelo gestor.'}</p></div>{detailExecution ? <Notice tone={detailExecution.tone === 'neutral' ? 'blue' : detailExecution.tone}><strong>{detailExecution.label}.</strong><br />{detailExecution.description}</Notice> : detailInscription ? <Notice tone={detailInscription.status === 'escalado' ? 'green':detailInscription.status === 'aguardando' ? 'amber':'blue'}><strong>{detailInscription.status === 'escalado' ? 'Você está escalado.' : detailInscription.status === 'aguardando' ? 'Sua inscrição está aguardando seleção.' : 'Você não foi selecionado para esta extra.'}</strong><br/>{detailInscription.status === 'escalado' ? 'Confira o local de apresentação e as orientações antes do serviço.' : detailInscription.status === 'aguardando' ? 'A inscrição registra seu interesse e não garante uma vaga.' : 'Explore outras oportunidades e registre seu interesse.'}</Notice> : <Notice>A inscrição registra seu interesse. A definição da escala é feita pelo gestor, mesmo quando o número de inscritos supera as vagas.</Notice>}
@@ -299,6 +358,23 @@ const s = stylex.create({
   detailInfoGrid:{display:'grid',gridTemplateColumns:{default:'1fr 1fr','@media (max-width: 480px)':'1fr'},gap:22},
   detailLabel:{fontSize:12,fontWeight:500,color:tokens.muted,marginBottom:6},
   detailValue:{overflowWrap:'anywhere',fontSize:13,fontWeight:500},
+  volunteers: { display: 'grid', gap: 10 },
+  volunteerHeader: { display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: 6 },
+  volunteerHeading: { fontSize: 15, fontWeight: 700, color: tokens.text },
+  volunteerCount: { fontSize: 13, color: tokens.muted },
+  volunteerList: { listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 6 },
+  volunteerRow: {
+    display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 10px', minWidth: 0,
+    padding: 8, borderRadius: 8, backgroundColor: tokens.bg,
+  },
+  volunteerAvatar: {
+    position: 'relative', width: 44, height: 44, flexShrink: 0, overflow: 'hidden',
+    display: 'grid', placeItems: 'center', borderRadius: '50%', backgroundColor: tokens.blueSoft,
+    color: tokens.blue, fontSize: 13, fontWeight: 700,
+  },
+  volunteerImage: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' },
+  volunteerName: { color: tokens.text, flexGrow: 1, minWidth: 0, fontSize: 14, fontWeight: 600, overflowWrap: 'anywhere' },
+  volunteerBadges: { display: 'flex', flexWrap: 'wrap', gap: 6 },
   instructions:{overflowWrap:'anywhere',fontSize:13,lineHeight:1.8,whiteSpace:'pre-wrap'},
   conflictItem:{display:'flex',flexDirection:'column',gap:5,padding:14,backgroundColor:tokens.bg,borderRadius:8,fontSize:12},
 });

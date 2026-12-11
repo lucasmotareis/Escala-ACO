@@ -26,7 +26,7 @@ Nenhum desses comandos publica o protótipo em um serviço externo.
 
 ## Explorar os dois perfis
 
-1. No perfil **Militar**, consulte “Oportunidades”, filtre os resultados e abra uma extra para conferir local, período e orientações. “Quero me inscrever” registra interesse, sem garantir vaga.
+1. No perfil **Militar**, consulte “Oportunidades” e abra **Ver oportunidade** para conferir local, período, orientações e os voluntários inscritos. Cada voluntário da demonstração tem um retrato fictício. “Quero me inscrever” registra interesse, sem garantir vaga.
 2. Inscreva-se em mais de uma oportunidade. A sobreposição com outra candidatura ou escala gera um aviso; ainda é possível confirmar o interesse.
 3. Em **Minhas inscrições**, acompanhe “Aguardando seleção”, “Escalado” e “Não selecionado”. Uma candidatura pendente pode ser retirada enquanto as inscrições estiverem abertas.
 4. Alterne para **Gestor**. Em “Nova escala”, escolha ACO ou diária, preencha os dados, revise e publique. Para ACO, escolha a fila Comum ou Disputada e indique se há deslocamento obrigatório. Nesse caso, informe os minutos previstos de ida e volta. Vários dias de ACO geram oportunidades independentes com a mesma fila e previsão de deslocamento.
@@ -46,6 +46,7 @@ Nenhum desses comandos publica o protótipo em um serviço externo.
 
 ## Dados e regras da demonstração
 
+- No cadastro ou em **Gerenciar → Editar imagem do evento**, envie uma imagem ou escolha uma já salva. Os dois perfis veem a imagem no mesmo navegador. A biblioteca usa IndexedDB e mantém as imagens após recarregar a página e restaurar os exemplos.
 - Os militares, inscrições e atividades são **fictícios**. As referências dos anexos orientam o vocabulário e a organização das telas; não representam integração com os registros reais do batalhão.
 - O estado é armazenado em `localStorage`, na chave `pmto-escalas-demo-v1`, apenas no navegador e origem utilizados. Alternar perfis preserva o mesmo conjunto de dados.
 - Se o navegador impedir a gravação, a aplicação informa que as alterações duram apenas na sessão atual. Dados locais incompatíveis ou ilegíveis são substituídos por exemplos, com aviso.
@@ -72,3 +73,21 @@ Com a tela de transparência, **34 testes automatizados**, a verificação TypeS
 A revisão incluiu inscrições múltiplas, aviso de sobreposição, seleção parcial, bloqueio de escala dupla, resultado no perfil militar, cadastro em lote, diária fracionária, retirada de candidatura, busca vazia, filtros, persistência e restauração. Foram conferidas telas de 320px, 390px e 1440px e interações de teclado/foco. Isso não substitui testes com usuários nem uma auditoria completa de acessibilidade; veja as evidências em [UX_DECISIONS.md](./UX_DECISIONS.md).
 
 As capturas estão em [Militar](./output/preview-desktop.jpg), [Gestor](./output/preview-gestor.jpg) e [Transparência de ACOs](./output/preview-transparencia.jpg).
+
+Os [retratos fictícios](./public/retratos) foram gerados com ImageGen e exportados como avatares WebP.
+
+<details>
+<summary>Prompt dos retratos</summary>
+
+> Create one photographic avatar contact sheet for a Brazilian scheduling demo. Exactly 4 equal columns and 3 equal rows, aligned edge to edge, no margins, borders, labels or lettering. Center one clearly distinct fictional adult in each panel, front-facing head and shoulders, consistent soft studio light, muted gray-blue backdrop, everyday civilian clothing, no logos. Faces and hair comfortably inside each panel for circular cropping. Left to right: row 1 man, woman, man, woman; row 2 man, woman, man, man; row 3 woman, man, man, man. Vary ages, skin tones, hair and faces naturally across the twelve adults. Keep the grid perfectly straight and all panels equal.
+
+</details>
+
+A imagem ilustrativa de [Reforço operacional](./public/imagens-eventos/feira-municipal.webp) foi gerada com ImageGen.
+
+<details>
+<summary>Prompt da imagem do evento</summary>
+
+> Wide 16:9 documentary photograph for a fictitious municipal event opportunity in a Brazilian scheduling app. A small outdoor community fair in a Tocantins-inspired town, with generic market tents and a few distant people walking, shade trees, and warm late-afternoon light. Capture a welcoming public space from ground level. Keep visual detail in the center for a wide card crop. Use a plausible Brazilian streetscape, no identifiable faces, no readable text, signs, logos, uniforms or weapons.
+
+</details>

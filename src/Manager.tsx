@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import * as stylex from '@stylexjs/stylex';
-import { AlertTriangle, ArrowLeft, ArrowRight, CalendarDays, Check, CheckCircle2, ClipboardCheck, ClipboardList, Clock3, Download, Eye, MapPin, Plus, Search, ShieldCheck, Trash2, Users, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, CalendarDays, Check, CheckCircle2, ClipboardCheck, ClipboardList, Clock3, Download, Eye, Image as ImageIcon, MapPin, Plus, Search, ShieldCheck, Trash2, Users, X } from 'lucide-react';
 import type { AcoExecutionStatus, AcoPriorityCandidate, AcoQueue, AppData, Inscricao, Militar, Oportunidade } from './domain';
 import {
   ACO_QUEUE_LABELS, ACO_TRAVEL_CREDIT_MINUTES, dateKey, endFromDuration, finalizeSelection, formatDay,
@@ -11,11 +11,17 @@ import {
 import { Badge, Button, Checkbox, EmptyState, Field, Input, Modal, Notice, Select, Textarea } from './ui';
 import { styles as s } from './manager.stylex';
 import { AcoPdfExport } from './AcoPdfExport';
+import { EventCover, EventImagePicker } from './EventImage';
+import { getOpportunityImage, opportunityImageId, type EventImage, type EventImageLibrary } from './event-images';
 
-type Props = { data: AppData; onChange: (data: AppData, message: string) => void; onNotify: (message: string) => void; createRequested: number };
+type Props = {
+  data: AppData; imageLibrary: EventImageLibrary; onChange: (data: AppData, message: string) => void;
+  onNotify: (message: string) => void; createRequested: number;
+};
 type DateRow = { id: string; date: string; start: string; duration: '6' | '12'; capacity: string };
 type Draft = {
   title: string; city: string; location: string; instructions: string; type: 'ACO' | 'DIARIA';
+  imagemId: string | null;
   queue: AcoQueue; travel: boolean; outboundMinutes: string; returnMinutes: string; dates: DateRow[];
   startDate: string; startTime: string; endDate: string; endTime: string; quantity: string; capacity: string;
 };
@@ -144,14 +150,17 @@ function AcoExecution({ applicants, available, onRecord }: {
 
 function initialDraft(): Draft {
   return {
-    title: '', city: '', location: '', instructions: '', type: 'ACO', queue: 'comum', travel: false,
+    title: '', city: '', location: '', instructions: '', imagemId: null, type: 'ACO', queue: 'comum', travel: false,
     outboundMinutes: '', returnMinutes: '', dates: [{ id: makeId(), date: '', start: '07:00', duration: '6', capacity: '4' }],
     startDate: '', startTime: '07:00', endDate: '', endTime: '19:00', quantity: '1', capacity: '4',
   };
 }
 
 function buildOpportunities(draft: Draft): Oportunidade[] {
-  const common = { title: draft.title.trim(), municipio: draft.city.trim(), local: draft.location.trim(), orientacoes: draft.instructions.trim(), situacao: 'aberta' as const };
+  const common = {
+    title: draft.title.trim(), municipio: draft.city.trim(), local: draft.location.trim(),
+    orientacoes: draft.instructions.trim(), imagemId: draft.imagemId, situacao: 'aberta' as const,
+  };
   if (draft.type === 'DIARIA') {
     return [{ ...common, id: 'draft-daily', modalidade: 'DIARIA', inicio: localISO(draft.startDate, draft.startTime), fim: localISO(draft.endDate, draft.endTime), quantidadeDiarias: Number(draft.quantity), vagas: Number(draft.capacity) }];
   }
@@ -170,7 +179,7 @@ function buildOpportunities(draft: Draft): Oportunidade[] {
   });
 }
 
-function ScheduleSummary({ opportunity }: { opportunity: Oportunidade }) {
+function ScheduleSummary({ opportunity, image }: { opportunity: Oportunidade; image?: EventImage }) {
   const differentDay = dateKey(opportunity.inicio) !== dateKey(opportunity.fim);
   const travel = opportunity.deslocamentoAco;
   const period = getCommitmentPeriod(opportunity);
@@ -188,10 +197,11 @@ function ScheduleSummary({ opportunity }: { opportunity: Oportunidade }) {
       Apresentação em {formatDay(period.inicio)} às {formatTime(period.inicio)} · Retorno previsto em {formatDay(period.fim)} às {formatTime(period.fim)} · {formatMinutes(getAcoTravelMinutes(opportunity))} de trajeto
     </p>}
     {opportunity.orientacoes && <p {...stylex.props(s.reviewText)}>{opportunity.orientacoes}</p>}
+    <EventCover image={image} compact />
   </div>;
 }
 
-export default function Manager({ data, onChange, onNotify, createRequested }: Props) {
+export default function Manager({ data, imageLibrary, onChange, onNotify, createRequested }: Props) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
   const [city, setCity] = useState('all');
@@ -206,6 +216,8 @@ export default function Manager({ data, onChange, onNotify, createRequested }: P
   const errorRef = useRef<HTMLDivElement>(null);
   const lastCreateRequest = useRef(createRequested);
   const [selectionId, setSelectionId] = useState<string | null>(null);
+  const [imageBusy, setImageBusy] = useState(false);
+  const [imageEdit, setImageEdit] = useState<{ imagemId: string | null } | null>(null);
   const [showPdfExport, setShowPdfExport] = useState(false);
   const returnFocusToPdfButton = useRef(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -267,6 +279,7 @@ export default function Manager({ data, onChange, onNotify, createRequested }: P
   };
   const reviewDraft = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (imageBusy) return;
     setAttempted(true);
     if (!formRef.current?.reportValidity()) return;
     const opportunities = buildOpportunities(draft);
@@ -314,6 +327,7 @@ export default function Manager({ data, onChange, onNotify, createRequested }: P
   const executionAvailable = Boolean(selection && canRecordExecution(selection, now));
   const pdfAvailable = isAco && selection?.situacao === 'definida' && selectedApplicants.length > 0;
   const exportingPdf = showPdfExport && pdfAvailable;
+  const selectedImage = selection && getOpportunityImage(selection, imageLibrary.images);
   const openSelection = (op: Oportunidade) => {
     setSelectionId(op.id);
     setShowPdfExport(false);
@@ -325,6 +339,17 @@ export default function Manager({ data, onChange, onNotify, createRequested }: P
   const closeSelection = () => {
     setSelectionId(null);
     setShowPdfExport(false);
+  };
+  const closeImageEditor = () => {
+    setImageEdit(null);
+    requestAnimationFrame(() => document.getElementById('edit-event-image')?.focus());
+  };
+  const saveOpportunityImage = () => {
+    if (!selection || !imageEdit || imageBusy) return;
+    const oportunidades = data.oportunidades.map((op) =>
+      op.id === selection.id ? { ...op, imagemId: imageEdit.imagemId } : op);
+    onChange({ ...data, oportunidades }, 'Imagem da oportunidade atualizada.');
+    closeImageEditor();
   };
   const toggleSelection = (id: string, checked: boolean) => {
     if (!selection) return;
@@ -359,9 +384,12 @@ export default function Manager({ data, onChange, onNotify, createRequested }: P
     }
   };
 
-  const formFooter = stage === 'discard' ? <div {...stylex.props(s.footer)}><Button variant="secondary" onClick={() => setStage(resumeStage.current)}>Continuar cadastro</Button><Button variant="danger" onClick={() => setFormOpen(false)}>Descartar cadastro</Button></div> : stage === 'review' ? <div {...stylex.props(s.footerSplit)}><Button variant="ghost" onClick={() => setStage('edit')}><ArrowLeft size={16} />Revisar dados</Button><Button onClick={publish}><Check size={17} />Publicar {draft.type === 'ACO' && draft.dates.length > 1 ? `${draft.dates.length} escalas` : 'escala'}</Button></div> : <div {...stylex.props(s.footer)}><Button variant="secondary" onClick={requestCloseForm}>Cancelar</Button><Button type="submit" form="new-opportunity-form">Revisar escala<ArrowRight size={16} /></Button></div>;
+  const formFooter = stage === 'discard' ? <div {...stylex.props(s.footer)}><Button variant="secondary" onClick={() => setStage(resumeStage.current)}>Continuar cadastro</Button><Button variant="danger" onClick={() => setFormOpen(false)}>Descartar cadastro</Button></div> : stage === 'review' ? <div {...stylex.props(s.footerSplit)}><Button variant="ghost" onClick={() => setStage('edit')}><ArrowLeft size={16} />Revisar dados</Button><Button onClick={publish}><Check size={17} />Publicar {draft.type === 'ACO' && draft.dates.length > 1 ? `${draft.dates.length} escalas` : 'escala'}</Button></div> : <div {...stylex.props(s.footer)}><Button variant="secondary" onClick={requestCloseForm}>Cancelar</Button><Button type="submit" form="new-opportunity-form" disabled={imageBusy}>Revisar escala<ArrowRight size={16} /></Button></div>;
 
-  const selectionFooter = selection && (selection.situacao === 'definida'
+  const selectionFooter = selection && (imageEdit ? <>
+    <Button variant="secondary" onClick={closeImageEditor}>Voltar</Button>
+    <Button onClick={saveOpportunityImage} disabled={imageBusy}>Salvar imagem</Button>
+  </> : selection.situacao === 'definida'
     ? <>
       <Button variant="secondary" onClick={closeSelection}>Fechar</Button>
       {pdfAvailable && <Button id="open-aco-pdf-export" onClick={() => setShowPdfExport(true)}>
@@ -434,7 +462,9 @@ export default function Manager({ data, onChange, onNotify, createRequested }: P
     </section>
 
     <Modal open={formOpen} onOpenChange={(open) => { if (!open) requestCloseForm(); }} title={stage === 'discard' ? 'Descartar este cadastro?' : stage === 'review' ? 'Confira antes de publicar' : 'Nova escala'} description={stage === 'discard' ? 'Os dados deste cadastro ainda não foram publicados.' : stage === 'review' ? '2 de 2 · Revisão. As inscrições serão abertas ao publicar.' : '1 de 2 · Dados da escala. Campos com * são obrigatórios.'} wide footer={formFooter}>
-      {stage === 'discard' ? <div {...stylex.props(s.discarded)}><span {...stylex.props(s.discardIcon)}><AlertTriangle size={24} /></span><p>Se você sair agora, os dados preenchidos serão descartados. Você também pode continuar de onde parou.</p></div> : stage === 'review' ? <div {...stylex.props(s.reviewList)}><Notice>{draft.type === 'ACO' && draft.dates.length > 1 ? 'Cada dia será publicado como uma oportunidade independente. ' : ''}A inscrição demonstra interesse; a seleção dos militares é feita por você.</Notice>{buildOpportunities(draft).map((op) => <ScheduleSummary key={op.id} opportunity={op} />)}</div> : <form id="new-opportunity-form" ref={formRef} onSubmit={reviewDraft} noValidate {...stylex.props(s.form)}>
+      {stage === 'discard' ? <div {...stylex.props(s.discarded)}><span {...stylex.props(s.discardIcon)}><AlertTriangle size={24} /></span><p>Se você sair agora, os dados preenchidos serão descartados. Você também pode continuar de onde parou.</p></div> : stage === 'review' ? <div {...stylex.props(s.reviewList)}><Notice>{draft.type === 'ACO' && draft.dates.length > 1 ? 'Cada dia será publicado como uma oportunidade independente. ' : ''}A inscrição demonstra interesse; a seleção dos militares é feita por você.</Notice>{buildOpportunities(draft).map((op) => (
+        <ScheduleSummary key={op.id} opportunity={op} image={imageLibrary.images.find((image) => image.id === op.imagemId)} />
+      ))}</div> : <form id="new-opportunity-form" ref={formRef} onSubmit={reviewDraft} noValidate {...stylex.props(s.form)}>
         {errors.length > 0 && <div ref={errorRef} tabIndex={-1} role="alert"><Notice tone="red"><ul {...stylex.props(s.errorList)}>{errors.map((error) => <li key={error}>{error}</li>)}</ul></Notice></div>}
         <div {...stylex.props(s.section)}>
           <h2 {...stylex.props(s.sectionTitle)}><ClipboardList size={17} />Tipo de oportunidade</h2>
@@ -450,6 +480,12 @@ export default function Manager({ data, onChange, onNotify, createRequested }: P
             <Field label="Município" htmlFor="new-city" required error={attempted && !draft.city.trim() ? 'Informe o município.' : undefined}><Input id="new-city" required maxLength={80} value={draft.city} onChange={(event) => patchDraft('city', event.target.value)} placeholder="Ex.: Palmas" aria-invalid={attempted && !draft.city.trim()} aria-describedby={attempted && !draft.city.trim() ? 'new-city-error' : undefined} /></Field>
             <Field label="Local de apresentação" htmlFor="new-location" required error={attempted && !draft.location.trim() ? 'Informe o local de apresentação.' : undefined}><Input id="new-location" required maxLength={150} value={draft.location} onChange={(event) => patchDraft('location', event.target.value)} placeholder="Ex.: Sede do batalhão" aria-invalid={attempted && !draft.location.trim()} aria-describedby={attempted && !draft.location.trim() ? 'new-location-error' : undefined} /></Field>
           </div>
+        </div>
+        <hr {...stylex.props(s.divider)} />
+        <div {...stylex.props(s.section)}>
+          <h2 {...stylex.props(s.sectionTitle)}><ImageIcon size={17} />Imagem do evento</h2>
+          <EventImagePicker id="new-event-image" library={imageLibrary} value={draft.imagemId}
+            title={draft.title} onSelect={(id) => patchDraft('imagemId', id)} onBusyChange={setImageBusy} />
         </div>
         <hr {...stylex.props(s.divider)} />
         {draft.type === 'ACO' && <div {...stylex.props(s.section)}>
@@ -514,13 +550,15 @@ export default function Manager({ data, onChange, onNotify, createRequested }: P
 
     <Modal
       open={Boolean(selection)}
-      onOpenChange={(open) => { if (!open) closeSelection(); }}
-      title={exportingPdf ? 'Exportar escala em PDF' : selection?.situacao === 'definida' ? 'Resultado da seleção' : confirmSelection ? 'Definir esta escala?' : 'Selecionar militares'}
-      description={exportingPdf ? 'Confira os turnos e preencha os campos que deseja incluir.' : selection?.situacao === 'definida' ? 'A seleção está concluída. Confira os militares escalados.' : confirmSelection ? 'Confira a seleção. As inscrições serão encerradas.' : 'Escolha entre os militares que demonstraram interesse.'}
+      onOpenChange={(open) => { if (!open) (imageEdit ? closeImageEditor : closeSelection)(); }}
+      title={imageEdit ? 'Imagem do evento' : exportingPdf ? 'Exportar escala em PDF' : selection?.situacao === 'definida' ? 'Resultado da seleção' : confirmSelection ? 'Definir esta escala?' : 'Selecionar militares'}
+      description={imageEdit ? selection?.title : exportingPdf ? 'Confira os turnos e preencha os campos que deseja incluir.' : selection?.situacao === 'definida' ? 'A seleção está concluída. Confira os militares escalados.' : confirmSelection ? 'Confira a seleção. As inscrições serão encerradas.' : 'Escolha entre os militares que demonstraram interesse.'}
       wide
       footer={exportingPdf ? undefined : selectionFooter}
     >
-      {selection && (exportingPdf ? <AcoPdfExport
+      {selection && (imageEdit ? <EventImagePicker id="edit-opportunity-image" library={imageLibrary}
+        value={imageEdit.imagemId} title={selection.title} onSelect={(imagemId) => setImageEdit({ imagemId })} onBusyChange={setImageBusy} />
+      : exportingPdf ? <AcoPdfExport
         key={selection.id}
         data={data}
         opportunity={selection}
@@ -530,7 +568,12 @@ export default function Manager({ data, onChange, onNotify, createRequested }: P
         }}
         onNotify={onNotify}
       /> : <div {...stylex.props(s.section)}>
-        <ScheduleSummary opportunity={selection} />
+        <ScheduleSummary opportunity={selection} image={selectedImage} />
+        {!confirmSelection && <div>
+          <Button id="edit-event-image" variant="secondary" compact onClick={() => setImageEdit({ imagemId: opportunityImageId(selection) })}>
+            <ImageIcon size={16} />Editar imagem do evento
+          </Button>
+        </div>}
         {selectionError && <div role="alert"><Notice tone="red">{selectionError}</Notice></div>}
         {selection.situacao === 'definida' ? <>
           <Notice tone="green">Seleção concluída. {plural(selectedApplicants.length, 'militar escalado', 'militares escalados')} para este serviço.</Notice>

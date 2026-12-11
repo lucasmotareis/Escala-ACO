@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { ArrowLeftRight, CalendarCheck2, CalendarDays, ChartNoAxesColumn, CheckCheck, ChevronRight, CircleHelp, ClipboardList, Compass, ExternalLink, LayoutDashboard, Menu, RotateCcw, ShieldCheck, X } from 'lucide-react';
 import { createSeed, DEMO_MILITAR_ID, type AppData } from './domain';
+import { DEMO_EVENT_IMAGE, listEventImages, saveEventImage, type EventImageLibrary } from './event-images';
 import { readData, persistData } from './storage';
 import { Badge, Button, Modal, Notice } from './ui';
 import { tokens } from './theme.stylex';
@@ -15,6 +16,8 @@ type View = 'opportunities' | 'registrations';
 export default function App() {
   const [initial] = useState(readData);
   const [data, setData] = useState(initial.data);
+  const [eventImages, setEventImages] = useState([DEMO_EVENT_IMAGE]);
+  const [imageLibraryStatus, setImageLibraryStatus] = useState<EventImageLibrary['status']>('loading');
   const [role, setRole] = useState<Role>('militar');
   const [view, setView] = useState<View>('opportunities');
   const [showTransparency, setShowTransparency] = useState(false);
@@ -35,6 +38,25 @@ export default function App() {
     if (!persistData(data)) setStorageWarning('Não foi possível salvar neste navegador. Suas alterações ficarão disponíveis apenas nesta sessão.');
   },[data]);
   useEffect(()=>()=>{if(toastTimer.current) clearTimeout(toastTimer.current);},[]);
+  useEffect(() => {
+    let active = true;
+    listEventImages().then((images) => {
+      if (!active) return;
+      setEventImages([DEMO_EVENT_IMAGE, ...images]);
+      setImageLibraryStatus('ready');
+    }, () => { if (active) setImageLibraryStatus('unavailable'); });
+    return () => { active = false; };
+  }, []);
+
+  const imageLibrary: EventImageLibrary = {
+    images: eventImages,
+    status: imageLibraryStatus,
+    upload: async (file, title) => {
+      const image = await saveEventImage(file, title);
+      setEventImages((previous) => [...previous, image]);
+      return image;
+    },
+  };
 
   function notify(nextMessage:string) {
     setMessage(nextMessage);
@@ -96,8 +118,8 @@ export default function App() {
         <div {...stylex.props(s.mainGreeting)}><span>{role === 'militar' ? `Olá, ${me?.graduacao} ${me?.nome.split(' ')[0]}` : 'Visão do gestor'} <span {...stylex.props(s.greetingDot)}>·</span> <span {...stylex.props(s.greetingDescription)}>{role === 'militar' ? 'Bom ter você por aqui.' : 'Organize as próximas missões.'}</span></span><span {...stylex.props(s.today)}><CalendarDays size={13}/>{new Date().toLocaleDateString('pt-BR',{day:'2-digit',month:'long',year:'numeric',timeZone:'America/Araguaina'})}</span></div>
         <div hidden={showTransparency}>
           {role === 'militar'
-            ? <Opportunities key={resetVersion} data={data} onChange={update} onNotify={notify} view={view} onNavigate={navigate} />
-            : <Manager data={data} onChange={update} onNotify={notify} createRequested={createRequested} />}
+            ? <Opportunities key={resetVersion} data={data} eventImages={eventImages} onChange={update} onNotify={notify} view={view} onNavigate={navigate} />
+            : <Manager data={data} imageLibrary={imageLibrary} onChange={update} onNotify={notify} createRequested={createRequested} />}
         </div>
         {showTransparency && <AcoTransparency data={data} role={role} />}
         <footer {...stylex.props(s.mainFooter)}><span>Polícia Militar do Tocantins <span {...stylex.props(s.footerDot)}>·</span> 8º Batalhão</span><span>Dados fictícios para demonstração</span></footer>
@@ -106,7 +128,7 @@ export default function App() {
 
     <Modal open={mobileMenu} onOpenChange={setMobileMenu} title="Escalas Extras" description="PMTO · 8º BPM"><nav>{navigation}</nav><Button variant="ghost" onClick={()=>{setReset(true);setMobileMenu(false);}}><RotateCcw size={14}/>Restaurar demonstração</Button></Modal>
     <Modal open={help} onOpenChange={setHelp} title="Uma escala, dois perfis" description="Este é um protótipo com dados fictícios, salvos somente neste navegador." footer={<Button onClick={()=>setHelp(false)}>Entendi<CheckCheck size={16}/></Button>}><div {...stylex.props(s.helpContent)}><div><Badge tone="blue">MILITAR</Badge><h3 {...stylex.props(s.helpTitle)}>Escolha onde quer atuar</h3><p>Explore as oportunidades, filtre por município e horário e registre seu interesse em quantas extras desejar. Em “Minhas inscrições”, acompanhe o resultado da seleção.</p></div><div><Badge tone="green">GESTOR</Badge><h3 {...stylex.props(s.helpTitle)}>Monte a próxima escala</h3><p>Cadastre ACOs de 6h ou 12h, ou oportunidades com diárias. Selecione os voluntários e finalize a escala. O sistema verifica vagas e horários conflitantes.</p></div><Notice tone="amber">Inscrição não garante vaga. Você pode se candidatar a horários coincidentes, mas só poderá ser escalado em um deles. Os valores de pagamento não fazem parte desta demonstração.</Notice><p {...stylex.props(s.helpHint)}>Use “Visualizar como” para alternar os perfis. O militar de demonstração é {me?.graduacao} {me?.nome}. “Restaurar demonstração” remove suas alterações locais e recarrega os exemplos.</p></div></Modal>
-    <Modal open={reset} onOpenChange={setReset} title="Restaurar a demonstração?" description="Esta ação remove as alterações feitas neste navegador." footer={<><Button variant="secondary" onClick={()=>setReset(false)}>Manter meus dados</Button><Button variant="danger" onClick={()=>{setData(createSeed());setResetVersion(n=>n+1);setReset(false);setRole('militar');navigate('opportunities');notify('Demonstração restaurada. Os exemplos estão prontos para explorar.');}}>Restaurar dados<RotateCcw size={15}/></Button></>}><p>Extras cadastradas, inscrições e seleções serão substituídas pelos dados fictícios iniciais. Esta ação não pode ser desfeita.</p></Modal>
+    <Modal open={reset} onOpenChange={setReset} title="Restaurar a demonstração?" description="Os cadastros, as inscrições e as seleções voltam aos exemplos iniciais." footer={<><Button variant="secondary" onClick={()=>setReset(false)}>Manter meus dados</Button><Button variant="danger" onClick={()=>{setData(createSeed());setResetVersion(n=>n+1);setReset(false);setRole('militar');navigate('opportunities');notify('Demonstração restaurada. Os exemplos estão prontos para explorar.');}}>Restaurar dados<RotateCcw size={15}/></Button></>}><p>Esta ação não pode ser desfeita. As imagens da biblioteca podem ser reutilizadas em novos cadastros.</p></Modal>
     <div role="status" aria-live="polite" aria-atomic="true" {...stylex.props(s.toastRegion)}>{message && <div {...stylex.props(s.toast)}><span {...stylex.props(s.toastIcon)}><CheckCheck size={19}/></span><p>{message}</p><button aria-label="Dispensar mensagem" onClick={()=>setMessage('')} {...stylex.props(s.toastClose)}><X size={17}/></button></div>}</div>
   </div>;
 }

@@ -37,6 +37,7 @@ export type Oportunidade = {
   inicio: string;
   fim: string;
   orientacoes: string;
+  imagemId?: string | null;
   modalidade: 'ACO' | 'DIARIA';
   duracaoHoras?: 6 | 12;
   filaAco?: AcoQueue;
@@ -90,6 +91,7 @@ export type AcoDemand = {
 };
 
 export const DEMO_MILITAR_ID = 'mil-1';
+export const DEMO_EVENT_IMAGE_ID = 'demo-feira-municipal';
 export const ACO_TRAVEL_CREDIT_MINUTES = 120;
 const TIME_ZONE = 'America/Araguaina';
 const MINUTE = 60 * 1000;
@@ -172,6 +174,9 @@ export function validateOpportunity(op: Oportunidade): string[] {
   if (!op.title.trim()) errors.push('Informe o nome da atividade.');
   if (!op.municipio.trim()) errors.push('Informe o município.');
   if (!op.local.trim()) errors.push('Informe o local de apresentação.');
+  if (op.imagemId != null && (typeof op.imagemId !== 'string' || !op.imagemId.trim())) {
+    errors.push('Selecione uma imagem válida para a oportunidade.');
+  }
   if (!Number.isInteger(op.vagas) || op.vagas < 1) errors.push('Informe uma quantidade inteira de vagas, maior que zero.');
   let start: number | undefined;
   let end: number | undefined;
@@ -522,7 +527,10 @@ export function createSeed(now = new Date()): AppData {
   });
   const oportunidades: Oportunidade[] = [
     aco('op-1', 'Patrulhamento urbano', 'Paraíso do Tocantins', 'Sede do 8º BPM · Centro', 1, 18, 12, 2),
-    aco('op-2', 'Reforço operacional', 'Barrolândia', 'Destacamento da PM · Centro', 1, 17, 12, 2),
+    {
+      ...aco('op-2', 'Reforço operacional', 'Barrolândia', 'Destacamento da PM · Centro', 1, 17, 12, 2),
+      imagemId: DEMO_EVENT_IMAGE_ID,
+    },
     aco('op-3', 'Operação integrada', 'Caseara', 'Destacamento da PM · Centro', 2, 7, 12, 1),
     {
       ...aco('op-4', 'Apoio à sessão do Tribunal do Júri', 'Caseara', 'Sede do 8º BPM · Centro', 2, 13, 6, 1),
